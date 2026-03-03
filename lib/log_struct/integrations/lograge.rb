@@ -51,6 +51,25 @@ module LogStruct
           true
         end
 
+        # Register Lograge ignore tests derived from Rails configuration.
+        #
+        # Rails' config.silence_healthcheck_path only silences Rails::Rack::Logger
+        # (the "Started GET" log lines). It has no effect on Lograge, which subscribes
+        # to process_action.action_controller notifications at the controller layer.
+        # This method bridges that gap by registering a Lograge ignore test for the
+        # configured silence path so LogStruct request logs are also suppressed.
+        sig { void }
+        def register_ignore_tests
+          config = ::Rails.application.config
+          return unless config.respond_to?(:silence_healthcheck_path)
+
+          silence_path = config.silence_healthcheck_path
+          return unless silence_path.is_a?(::String) && !silence_path.empty?
+
+          path_to_silence = T.let(silence_path, ::String)
+          ::Lograge.ignore(lambda { |event| event.payload[:path] == path_to_silence })
+        end
+
         private_class_method
 
         sig { params(logstruct_config: LogStruct::Configuration).void }
@@ -70,6 +89,10 @@ module LogStruct
             config.lograge.custom_options = lambda do |event|
               Integrations::Lograge.lograge_default_options(event)
             end
+          end
+
+          ::Rails.application.config.after_initialize do
+            LogStruct::Integrations::Lograge.register_ignore_tests
           end
         end
 
